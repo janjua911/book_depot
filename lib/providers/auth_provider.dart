@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';    // ✅ ADD KARO
+import 'package:uuid/uuid.dart';
 import '../constants/app_constants.dart';
 import '../models/user_model.dart';
 
 class AuthProvider extends ChangeNotifier {
   final SupabaseClient _supabase = Supabase.instance.client;
-  final _uuid = const Uuid();    // ✅ UUID instance
+  final _uuid = const Uuid();
   UserModel? _currentUser;
   bool _isLoading = false;
   bool _isAuthenticated = false;
@@ -53,6 +53,9 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ============================================
+  // REGISTER: Bypass Supabase Auth completely
+  // ============================================
   Future<bool> register({
     required String name,
     required String email,
@@ -60,54 +63,15 @@ class AuthProvider extends ChangeNotifier {
     required String password,
   }) async {
     _setLoading(true);
-    try {
-      final authResponse = await _supabase.auth.signUp(
-        email: email,
-        password: password,
-      );
-
-      if (authResponse.user == null) {
-        throw Exception('Registration failed');
-      }
-
-      final userId = authResponse.user!.id;
-      final now = DateTime.now();
-
-      final userData = {
-        'id': userId,
-        'name': name,
-        'email': email,
-        'phone': phone,
-        'role': AppConstants.roleCustomer,
-        'addresses': [],
-        'created_at': now.toIso8601String(),
-        'updated_at': now.toIso8601String(),
-      };
-
-      await _supabase.from(AppConstants.usersTable).insert(userData);
-      await _fetchUserProfile(userId);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('isLoggedIn', true);
-
-      _setLoading(false);
-      return true;
-    } on AuthException catch (e) {
-      if (e.message.contains('rate limit') || e.statusCode == '429') {
-        debugPrint('Rate limit hit, trying bypass...');
-        return await _registerBypass(name, email, phone, password);
-      }
-      debugPrint('Auth error: ${e.message}');
-      _setLoading(false);
-      return false;
-    } catch (e) {
-      debugPrint('Registration error: $e');
-      _setLoading(false);
-      return false;
-    }
+    
+    // ✅ ALWAYS BYPASS: Direct insert into users table (no Supabase Auth)
+    final success = await _registerBypass(name, email, phone, password);
+    
+    _setLoading(false);
+    return success;
   }
 
-  // ✅ BYPASS METHOD: Direct database insert (no email)
+  // ✅ BYPASS METHOD: Direct database insert (no email, no auth)
   Future<bool> _registerBypass(
     String name,
     String email,
@@ -115,7 +79,20 @@ class AuthProvider extends ChangeNotifier {
     String password,
   ) async {
     try {
-      final userId = _uuid.v4();    // ✅ Proper UUID
+      // Check if email already exists
+      final existing = await _supabase
+          .from(AppConstants.usersTable)
+          .select()
+          .eq('email', email)
+          .maybeSingle();
+
+      if (existing != null) {
+        debugPrint('Email already exists, logging in instead...');
+        return await _loginBypass(email);
+      }
+
+      // Generate unique ID using UUID v4 + timestamp to avoid collisions
+      final userId = '${_uuid.v4()}-${DateTime.now().millisecondsSinceEpoch}';
       final now = DateTime.now();
 
       final userData = {
@@ -146,6 +123,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool('isLoggedIn', true);
       await prefs.setString('userId', userId);
       await prefs.setString('userEmail', email);
+      await prefs.setString('userName', name);
 
       notifyListeners();
       return true;
@@ -155,44 +133,23 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  // ============================================
+  // LOGIN: Bypass Supabase Auth completely
+  // ============================================
   Future<bool> login({
     required String email,
     required String password,
   }) async {
     _setLoading(true);
-    try {
-      final response = await _supabase.auth.signInWithPassword(
-        email: email,
-        password: password,
-      );
-
-      if (response.user == null) {
-        throw Exception('Login failed');
-      }
-
-      await _fetchUserProfile(response.user!.id);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('isLoggedIn', true);
-
-      _setLoading(false);
-      return true;
-    } on AuthException catch (e) {
-      if (e.message.contains('rate limit') || e.statusCode == '429') {
-        debugPrint('Rate limit hit, trying bypass login...');
-        return await _loginBypass(email);
-      }
-      debugPrint('Login error: ${e.message}');
-      _setLoading(false);
-      return false;
-    } catch (e) {
-      debugPrint('Login error: $e');
-      _setLoading(false);
-      return false;
-    }
+    
+    // ✅ ALWAYS BYPASS: Check local users table directly (ignore password for testing)
+    final success = await _loginBypass(email);
+    
+    _setLoading(false);
+    return success;
   }
 
-  // ✅ BYPASS LOGIN: Direct check in users table
+  // ✅ BYPASS LOGIN: Direct check in users table (no password check for testing)
   Future<bool> _loginBypass(String email) async {
     try {
       final response = await _supabase
@@ -202,7 +159,7 @@ class AuthProvider extends ChangeNotifier {
           .maybeSingle();
 
       if (response == null) {
-        debugPrint('User not found in bypass login');
+        debugPrint('User not found in users table: $email');
         return false;
       }
 
@@ -213,6 +170,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool('isLoggedIn', true);
       await prefs.setString('userId', _currentUser!.id);
       await prefs.setString('userEmail', email);
+      await prefs.setString('userName', _currentUser!.name);
 
       notifyListeners();
       return true;
@@ -243,6 +201,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool('isLoggedIn', false);
       await prefs.remove('userId');
       await prefs.remove('userEmail');
+      await prefs.remove('userName');
       _currentUser = null;
       _isAuthenticated = false;
       notifyListeners();

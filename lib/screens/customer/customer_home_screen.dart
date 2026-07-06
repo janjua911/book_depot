@@ -1,3 +1,5 @@
+// lib/screens/customer/customer_home_screen.dart
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:badges/badges.dart' as badges;
@@ -6,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/product_provider.dart';
 import '../../providers/category_provider.dart';
+import '../../utils/helpers.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/loading_shimmer.dart';
 import 'cart_screen.dart';
@@ -13,7 +16,7 @@ import 'product_detail_screen.dart';
 import 'search_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
-import '../../utils/helpers.dart'; 
+
 class CustomerHomeScreen extends StatefulWidget {
   const CustomerHomeScreen({super.key});
 
@@ -27,7 +30,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadData();
+    // ✅ FIX: Defer data loading to after build completes
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadData();
+    });
   }
 
   Future<void> _loadData() async {

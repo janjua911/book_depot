@@ -1,3 +1,5 @@
+// lib/providers/product_provider.dart
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_constants.dart';
